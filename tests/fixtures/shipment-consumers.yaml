@@ -1,0 +1,16 @@
+# Who depends on this service. ContractGuard AI reads this file to work out
+# which teams a breaking change affects.
+
+service: shipment-service
+owner: shipments-team
+
+# HTTP endpoints other services call.
+http_consumers:
+  tracking-service:
+    - GET /shipments/{id}
+
+# Events other services consume (delivered from the outbox by HTTP POST to the subscriber's webhook).
+event_consumers:
+  tracking-service:
+    - shipment.created
+    - shipment.status_changed

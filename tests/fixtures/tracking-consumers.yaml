@@ -1,0 +1,17 @@
+# Who depends on this service. ContractGuard AI reads this file to work out
+# which teams a breaking change affects.
+
+service: tracking-service
+owner: tracking-team
+
+http_consumers: {}   # nobody calls tracking-service yet
+event_consumers: {}  # tracking-service publishes no events yet
+
+# What this service depends on (the other side of shipment-service's consumers.yaml).
+depends_on:
+  shipment-service:
+    http:
+      - GET /shipments/{id}
+    events:
+      - shipment.created
+      - shipment.status_changed

@@ -1,0 +1,215 @@
+openapi: 3.1.0
+info:
+  title: Shipment Service
+  version: 0.1.0
+  description: Creates shipments and manages their status. Publishes shipment events.
+servers:
+  - url: http://localhost:3001
+tags:
+  - name: shipments
+  - name: health
+
+paths:
+  /shipments:
+    post:
+      tags: [shipments]
+      operationId: createShipment
+      summary: Create a shipment
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Retrying with the same key and body returns the original shipment instead of creating a new one.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateShipmentRequest' }
+      responses:
+        '201':
+          description: Shipment created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Shipment' }
+        '200':
+          description: Shipment already created with this Idempotency-Key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Shipment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422':
+          description: Idempotency-Key reused with a different body
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    get:
+      tags: [shipments]
+      operationId: listShipments
+      summary: List shipments, newest first
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ShipmentStatus' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Shipments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Shipment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /shipments/{id}:
+    get:
+      tags: [shipments]
+      operationId: getShipment
+      summary: Get a shipment
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ShipmentId'
+      responses:
+        '200':
+          description: The shipment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Shipment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /shipments/{id}/status:
+    patch:
+      tags: [shipments]
+      operationId: updateShipmentStatus
+      summary: Move a shipment to its next status
+      description: |
+        Allowed transitions:
+        CREATED → PICKED_UP | CANCELLED;
+        PICKED_UP → IN_TRANSIT | CANCELLED;
+        IN_TRANSIT → OUT_FOR_DELIVERY;
+        OUT_FOR_DELIVERY → DELIVERED | IN_TRANSIT.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ShipmentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateStatusRequest' }
+      responses:
+        '200':
+          description: Updated shipment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Shipment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Transition not allowed, or the shipment changed concurrently
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /health:
+    get:
+      tags: [health]
+      operationId: health
+      summary: Liveness
+      responses:
+        '200':
+          description: Process is up
+  /ready:
+    get:
+      tags: [health]
+      operationId: ready
+      summary: Readiness (Postgres reachable)
+      responses:
+        '200': { description: Ready }
+        '503': { description: A dependency is failing }
+
+components:
+  parameters:
+    CorrelationId:
+      name: x-correlation-id
+      in: header
+      required: false
+      description: Passed through to logs, events and responses. Generated if missing.
+      schema: { type: string, maxLength: 128 }
+    ShipmentId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    BadRequest:
+      description: Validation failed or invalid JSON
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    ShipmentStatus:
+      type: string
+      enum: [CREATED, PICKED_UP, IN_TRANSIT, OUT_FOR_DELIVERY, DELIVERED, CANCELLED]
+
+    CreateShipmentRequest:
+      type: object
+      additionalProperties: false
+      required: [senderName, recipientName, origin, destination, weightKg]
+      properties:
+        senderName: { type: string, minLength: 1, maxLength: 200 }
+        recipientName: { type: string, minLength: 1, maxLength: 200 }
+        origin: { type: string, minLength: 1, maxLength: 200 }
+        destination: { type: string, minLength: 1, maxLength: 200 }
+        weightKg: { type: number, exclusiveMinimum: 0, maximum: 10000 }
+
+    UpdateStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/ShipmentStatus' }
+        location: { type: string, minLength: 1, maxLength: 200 }
+
+    Shipment:
+      type: object
+      required: [id, senderName, recipientName, origin, destination, weightKg, status, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        senderName: { type: string }
+        recipientName: { type: string }
+        origin: { type: string }
+        destination: { type: string }
+        weightKg: { type: number }
+        status: { $ref: '#/components/schemas/ShipmentStatus' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, correlationId]
+          properties:
+            code: { type: string, examples: [VALIDATION_ERROR, NOT_FOUND, INVALID_STATUS_TRANSITION] }
+            message: { type: string }
+            details: {}
+            correlationId: { type: string }
