@@ -21,6 +21,8 @@ class Settings(BaseSettings):
 
     # Local embedding model (fastembed). Its dimension must match the vector(384) column.
     embedding_model: str = "BAAI/bge-small-en-v1.5"
+    # ONNX threads for embeddings. 1 suits small cloud instances; 0 = one per CPU core.
+    embedding_threads: int = 1
 
     # Email alerts for breaking changes. SMTP_HOST unset = alerts are recorded but not sent.
     smtp_host: str | None = None

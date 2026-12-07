@@ -64,6 +64,24 @@ async def latest_version(conn: Conn, service: str) -> dict[str, Any] | None:
     return await cur.fetchone()
 
 
+async def get_version(conn: Conn, version_id: UUID) -> dict[str, Any] | None:
+    cur = await conn.execute(
+        "SELECT id, service, version, git_sha, spec FROM contract_versions WHERE id = %s", (version_id,)
+    )
+    return await cur.fetchone()
+
+
+async def unindexed_latest_versions(conn: Conn) -> list[UUID]:
+    """Latest version of each service that has no chunks yet (indexing was interrupted)."""
+    cur = await conn.execute(
+        """SELECT v.id FROM services s
+             JOIN LATERAL (SELECT id FROM contract_versions WHERE service = s.name
+                            ORDER BY created_at DESC LIMIT 1) v ON true
+            WHERE NOT EXISTS (SELECT 1 FROM chunks c WHERE c.contract_version_id = v.id)"""
+    )
+    return [r["id"] for r in await cur.fetchall()]
+
+
 async def list_versions(conn: Conn, service: str, limit: int) -> list[dict[str, Any]]:
     cur = await conn.execute(
         """SELECT v.id, v.version, v.git_sha, v.branch, v.created_at,
@@ -156,6 +174,10 @@ async def list_changes(conn: Conn, service: str, severity: str | None, limit: in
         (service, severity, severity, limit),
     )
     return await cur.fetchall()
+
+
+async def delete_change_chunks(conn: Conn, version_id: UUID) -> None:
+    await conn.execute("DELETE FROM chunks WHERE contract_version_id = %s AND kind = 'change'", (version_id,))
 
 
 async def replace_endpoint_chunks(

@@ -1,6 +1,8 @@
 """Use cases behind the API: register a contract, diff two specs, answer a question."""
 
+import asyncio
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -73,6 +75,8 @@ class ContractService:
             email,
             alerts,
         )
+        self._tasks: set[asyncio.Task[None]] = set()
+        self._index_locks: dict[str, asyncio.Lock] = {}
 
     # ---- POST /contracts -------------------------------------------------------------------------
 
@@ -112,25 +116,85 @@ class ContractService:
                 conn, version_id, latest["id"] if latest else None, service, changes, impacts
             )
 
-            # Index for /ask: current endpoints (replaced) + this version's changes (kept as history).
-            ep_chunks = endpoint_chunks(service, label, spec, consumers_by_endpoint(http_consumers))
-            impacted: dict[int, list[str]] = {}
-            for i in impacts:
-                impacted.setdefault(i.change_index, []).append(i.consumer)
-            ch_chunks = change_chunks(service, label, git_sha, changes, impacted)
-            embeddings = await self.embedder.embed_passages([c.content for c in [*ep_chunks, *ch_chunks]])
-            await repo.replace_endpoint_chunks(
-                conn, service, version_id, ep_chunks, embeddings[: len(ep_chunks)]
-            )
-            await repo.insert_chunks(conn, service, version_id, ch_chunks, embeddings[len(ep_chunks) :])
             producer_email = row["owner_email"]
 
         result = Registration(
             "created", service, label, version_id, latest["version"] if latest else None, changes, impacts
         )
-        # After commit: an email failure must never lose the registration.
+        # After commit: building the /ask index (embeddings are slow on small CPUs) runs in the background,
+        # and an email failure must never lose the registration.
+        self.schedule_indexing(service, version_id)
         result.notifications = await self._alert(result, git_sha, producer_email)
         return result
+
+    # ---- search index for /ask (background) ------------------------------------------------------
+
+    def schedule_indexing(self, service: str, version_id: UUID) -> None:
+        task = asyncio.create_task(self._index_safely(service, version_id))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def wait_for_indexing(self) -> None:
+        """Waits until queued indexing has finished (bound it with asyncio.timeout)."""
+        if self._tasks:
+            await asyncio.wait(list(self._tasks))
+
+    async def reindex_interrupted(self) -> None:
+        """At startup: index latest versions whose indexing never finished (e.g. the process restarted)."""
+        async with self.pool.connection() as conn:
+            ids = await repo.unindexed_latest_versions(conn)
+            for version_id in ids:
+                row = await repo.get_version(conn, version_id)
+                if row:
+                    self.schedule_indexing(row["service"], version_id)
+
+    async def _index_safely(self, service: str, version_id: UUID) -> None:
+        lock = self._index_locks.setdefault(service, asyncio.Lock())
+        async with lock:  # one indexing job per service at a time, in registration order
+            try:
+                await self.index_version(version_id)
+            except Exception:  # noqa: BLE001 - logged; the registration itself is already stored
+                log.exception("indexing failed", service=service, version_id=str(version_id))
+
+    async def index_version(self, version_id: UUID) -> None:
+        """Builds chunks for a stored version from the database: endpoint chunks (only if it is still the
+        service's latest version) and one chunk per recorded change. Safe to run more than once."""
+        async with self.pool.connection() as conn:
+            v = await repo.get_version(conn, version_id)
+            if v is None:
+                return
+            svc = await repo.get_service(conn, v["service"])
+            rows = await repo.changes_for_version(conn, version_id)
+        http_consumers: dict[str, list[str]] = (svc or {}).get("http_consumers") or {}
+        changes = [
+            Change(r["severity"], r["kind"], r["method"], r["path"], r["location"], r["message"])
+            for r in rows
+        ]
+        impacted = {i: list(r["impacted_consumers"]) for i, r in enumerate(rows) if r["impacted_consumers"]}
+        ep_chunks = endpoint_chunks(
+            v["service"], v["version"], v["spec"], consumers_by_endpoint(http_consumers)
+        )
+        ch_chunks = change_chunks(v["service"], v["version"], v["git_sha"], changes, impacted)
+
+        started = time.perf_counter()
+        embeddings = await self.embedder.embed_passages([c.content for c in [*ep_chunks, *ch_chunks]])
+
+        async with self.pool.connection() as conn, conn.transaction():
+            await repo.upsert_and_lock_service(conn, v["service"], None)
+            latest = await repo.latest_version(conn, v["service"])
+            if latest and latest["id"] == version_id:
+                await repo.replace_endpoint_chunks(
+                    conn, v["service"], version_id, ep_chunks, embeddings[: len(ep_chunks)]
+                )
+            await repo.delete_change_chunks(conn, version_id)
+            await repo.insert_chunks(conn, v["service"], version_id, ch_chunks, embeddings[len(ep_chunks) :])
+        log.info(
+            "search index updated",
+            service=v["service"],
+            version=v["version"],
+            chunks=len(ep_chunks) + len(ch_chunks),
+            seconds=round(time.perf_counter() - started, 1),
+        )
 
     async def _alert(
         self, reg: Registration, git_sha: str | None, producer_email: str | None

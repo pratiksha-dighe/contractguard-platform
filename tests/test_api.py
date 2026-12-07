@@ -67,7 +67,7 @@ async def ctx() -> AsyncIterator[dict[str, Any]]:
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            yield {"client": client, "answers": answers, "email": email}
+            yield {"client": client, "answers": answers, "email": email, "svc": app.state.service}
 
 
 SHIPMENT_CONSUMERS = {
@@ -226,7 +226,9 @@ async def test_body_limit(ctx: dict[str, Any]) -> None:
 async def test_ask_retrieves_relevant_chunks_and_answers(ctx: dict[str, Any]) -> None:
     client = ctx["client"]
     await register(client, shipment_spec(), "1.0.0")
-    await register(client, rename_status_field(shipment_spec()), "1.1.0")
+    r = await register(client, rename_status_field(shipment_spec()), "1.1.0")
+    assert r.json()["searchIndex"] == "updating"  # built in the background, after the response
+    await ctx["svc"].wait_for_indexing()
 
     r = await client.post(
         "/ask", json={"question": "What breaking changes affect tracking-service?"}, headers=AUTH
@@ -261,3 +263,19 @@ async def test_ui_is_served_with_security_headers(ctx: dict[str, Any]) -> None:
     js = await client.get("/static/app.js")
     assert js.status_code == 200 and "innerHTML" not in js.text.split("\n", 3)[-1]
     assert (await client.get("/static/app.css")).status_code == 200
+
+
+async def test_interrupted_indexing_is_redone_at_startup(ctx: dict[str, Any]) -> None:
+    client, svc = ctx["client"], ctx["svc"]
+    await register(client, shipment_spec(), "1.0.0")
+    await svc.wait_for_indexing()
+    async with svc.pool.connection() as conn:
+        await conn.execute("DELETE FROM chunks")  # as if the process died before indexing finished
+
+    await svc.reindex_interrupted()
+    await svc.wait_for_indexing()
+
+    r = await client.post("/ask", json={"question": "GET /shipments/{id} fields"}, headers=AUTH)
+    assert r.json()["sources"] and all(s["version"] == "1.0.0" for s in r.json()["sources"])
+    again = await register(client, shipment_spec(), "1.0.0")
+    assert again.json()["searchIndex"] == "current"

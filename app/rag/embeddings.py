@@ -20,8 +20,11 @@ class FastEmbedEmbedder:
 
     dim = EMBEDDING_DIM
 
-    def __init__(self, model_name: str) -> None:
+    def __init__(self, model_name: str, threads: int | None = 1) -> None:
+        # One ONNX thread by default: on small cloud instances (e.g. 0.1 vCPU) many threads fight over the
+        # CPU quota and embedding becomes ~10x slower. None = one thread per core.
         self.model_name = model_name
+        self.threads = threads
         self._model: Any = None
         self._lock = asyncio.Lock()
 
@@ -30,7 +33,7 @@ class FastEmbedEmbedder:
             if self._model is None:
                 from fastembed import TextEmbedding  # heavy import, load lazily
 
-                self._model = await asyncio.to_thread(TextEmbedding, self.model_name)
+                self._model = await asyncio.to_thread(TextEmbedding, self.model_name, threads=self.threads)
         return self._model
 
     async def warm_up(self) -> None:

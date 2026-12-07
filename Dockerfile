@@ -1,7 +1,8 @@
 FROM python:3.12-slim AS base
 COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONUNBUFFERED=1 \
-    FASTEMBED_CACHE_PATH=/opt/fastembed
+    FASTEMBED_CACHE_PATH=/opt/fastembed \
+    OMP_NUM_THREADS=1 RAYON_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
 WORKDIR /app
 
 COPY pyproject.toml uv.lock ./

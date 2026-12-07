@@ -1,5 +1,6 @@
 """App factory: wiring, middleware (correlation id, body limit, logging) and error format."""
 
+import asyncio
 import logging
 import time
 import uuid
@@ -119,7 +120,7 @@ def create_app(
             log.info("migrations checked", applied=applied)
         pool = create_pool(settings.database_url)
         await pool.open(wait=True, timeout=30)
-        emb = embedder or FastEmbedEmbedder(settings.embedding_model)
+        emb = embedder or FastEmbedEmbedder(settings.embedding_model, settings.embedding_threads or None)
         if isinstance(emb, FastEmbedEmbedder):
             await emb.warm_up()
         app.state.pool = pool
@@ -130,10 +131,16 @@ def create_app(
             email,
             AlertSettings(default_email=settings.alert_default_email),
         )
+        await app.state.service.reindex_interrupted()
         log.info("contractguard-platform started", email_alerts=email is not None)
         try:
             yield
         finally:
+            try:
+                async with asyncio.timeout(20):
+                    await app.state.service.wait_for_indexing()
+            except TimeoutError:
+                log.warning("shutdown before indexing finished; it will be redone at next startup")
             await pool.close()
 
     app = FastAPI(

@@ -73,6 +73,9 @@ class RegisterContractResponse(Model):
     summary: Summary
     changes: list[ChangeOut]
     notifications: list[NotificationOut]
+    search_index: Literal["updating", "current"] = Field(
+        description="'updating' while /ask's index for this version is built in the background"
+    )
 
 
 class DiffRequest(Model):
@@ -189,6 +192,7 @@ async def register_contract(body: RegisterContractRequest, svc: Svc) -> Register
         summary=_summary(reg.changes),
         changes=_changes_out(reg.changes, reg.impacts),
         notifications=[NotificationOut(**vars(n)) for n in reg.notifications],
+        search_index="updating" if reg.status == "created" else "current",
     )
 
 
