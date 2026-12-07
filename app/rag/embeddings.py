@@ -20,11 +20,14 @@ class FastEmbedEmbedder:
 
     dim = EMBEDDING_DIM
 
-    def __init__(self, model_name: str, threads: int | None = 1) -> None:
+    def __init__(self, model_name: str, threads: int | None = 1, batch_size: int = 4) -> None:
         # One ONNX thread by default: on small cloud instances (e.g. 0.1 vCPU) many threads fight over the
         # CPU quota and embedding becomes ~10x slower. None = one thread per core.
         self.model_name = model_name
         self.threads = threads
+        # Small batches cap peak memory: one batch of 20+ chunks of up to 512 tokens pushed a 512 MB instance
+        # over its limit. Speed is about the same, since the CPU is the bottleneck either way.
+        self.batch_size = batch_size
         self._model: Any = None
         self._lock = asyncio.Lock()
 
@@ -43,7 +46,9 @@ class FastEmbedEmbedder:
         if not texts:
             return []
         model = await self._get()
-        return await asyncio.to_thread(lambda: [v.tolist() for v in model.passage_embed(texts)])
+        return await asyncio.to_thread(
+            lambda: [v.tolist() for v in model.passage_embed(texts, batch_size=self.batch_size)]
+        )
 
     async def embed_query(self, text: str) -> list[float]:
         model = await self._get()

@@ -115,7 +115,7 @@ Claude credentials for `/ask`: run `ant auth login` locally, or set `ANTHROPIC_A
 3. Deploy. Migrations run at startup; open the service URL for the UI.
 
 The free plan sleeps when idle (the first request after that takes up to a minute) and has 512 MB of memory,
-which fits: the container peaks around 380 MB while embedding. The free CPU (0.1 vCPU) is slow for embeddings, so registration answers CI right away and builds the search index for `/ask` in the background (a few minutes per version on the free plan; `searchIndex: "updating"` in the response). An interrupted index is rebuilt at startup. The image honours `PORT`, so it also runs on
+which fits: the container peaks around 340 MB while embedding (texts are embedded 4 at a time; one large batch needed ~670 MB). The free CPU (0.1 vCPU) is slow for embeddings, so registration answers CI right away and builds the search index for `/ask` in the background (a few minutes per version on the free plan; `searchIndex: "updating"` in the response). An interrupted index is rebuilt at startup. The image honours `PORT`, so it also runs on
 Cloud Run, Koyeb or Hugging Face Spaces.
 
 ## Use it from a service's CI
