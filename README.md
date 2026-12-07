@@ -143,6 +143,22 @@ Summary: 5 breaking, 0 warning, 5 info
 Breaking contract changes found. Coordinate with the affected consumers before merging.
 ```
 
+## Demo
+
+[`scripts/demo.sh`](scripts/demo.sh) runs the story in one command per step, against a local or hosted
+instance (`CONTRACTGUARD_URL`, default `http://localhost:8000`; it asks for the token if
+`CONTRACTGUARD_TOKEN` is unset). It expects shipment-service and tracking-service checked out next to this
+repo and never changes their files.
+
+```bash
+scripts/demo.sh reset    # clear demo data (asks first), register both services at 1.0.0
+scripts/demo.sh check    # PR check: Shipment.status renamed -> 5 breaking, affects tracking-service, exit 1
+scripts/demo.sh break    # register it as 1.1.0 -> history in the UI, email to tracking-service's owner
+scripts/demo.sh ask      # "Which breaking changes in shipment-service affect tracking-service?"
+```
+
+`reset` empties the database named in `.env`. With Render on Neon, that is the hosted demo data.
+
 ## Tests
 
 ```bash
