@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ContractGuard</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2 4 7v8c0 7.5 5.1 13.4 12 15 6.9-1.6 12-7.5 12-15V7z' fill='%232f6fdb'/><path d='m10 16 4 4 8-8' stroke='white' stroke-width='3' fill='none'/></svg>">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/services">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 4 7v8c0 7.5 5.1 13.4 12 15 6.9-1.6 12-7.5 12-15V7z"/><path class="tick" d="m10 16 4 4 8-8"/></svg>
+      ContractGuard
+    </a>
+    <nav>
+      <a href="#/services" data-nav="services">Services</a>
+      <a href="#/diff" data-nav="diff">Diff</a>
+      <a href="#/ask" data-nav="ask">Ask</a>
+    </nav>
+    <button id="token-button" class="ghost" type="button">API token</button>
+  </header>
+
+  <main id="view" aria-live="polite"></main>
+
+  <dialog id="token-dialog">
+    <form method="dialog" id="token-form">
+      <h2>API token</h2>
+      <p class="muted">The platform's <code>PLATFORM_API_TOKEN</code>. It is kept only in this browser tab.</p>
+      <input id="token-input" type="password" autocomplete="off" placeholder="Bearer token" required>
+      <div class="row end">
+        <button type="button" id="token-cancel" class="ghost">Cancel</button>
+        <button type="submit" value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js" type="module"></script>
+</body>
+</html>

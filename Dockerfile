@@ -17,5 +17,6 @@ RUN useradd --system --uid 10001 app && chown -R app /opt/fastembed
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
-CMD [".venv/bin/uvicorn", "app.main:app_factory", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+  CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8000\")}/health')"
+# Hosts like Render and Cloud Run set PORT; default 8000. One worker keeps memory low (the model is ~130 MB).
+CMD ["sh", "-c", "exec .venv/bin/uvicorn app.main:app_factory --factory --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]

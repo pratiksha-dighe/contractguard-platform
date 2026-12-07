@@ -1,0 +1,33 @@
+# Render Blueprint: Dashboard → New → Blueprint → pick this repo.
+# The UI and API are one web service; the database is Neon (set the URLs below as secrets).
+services:
+  - type: web
+    name: contractguard-platform
+    runtime: docker
+    plan: free
+    region: ohio           # close to Neon us-east-2
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL            # Neon pooled URL (-pooler host)
+        sync: false
+      - key: DATABASE_URL_UNPOOLED   # Neon direct URL, used for migrations
+        sync: false
+      - key: PLATFORM_API_TOKEN      # the UI asks for this once per browser tab
+        generateValue: true
+      - key: ANTHROPIC_API_KEY       # for /ask answers; without it /ask returns sources only
+        sync: false
+      - key: ANTHROPIC_MODEL
+        value: claude-opus-5-5
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: ALERT_DEFAULT_EMAIL
+        sync: false

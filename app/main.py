@@ -11,7 +11,8 @@ from typing import Any
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -25,6 +26,7 @@ from app.service import AlertSettings, ContractService, NotFoundError
 from app.specs import SpecError
 
 MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
+STATIC = Path(__file__).resolve().parent / "static"
 log = structlog.get_logger()
 
 
@@ -143,6 +145,12 @@ def create_app(
     app.state.settings = settings
     app.include_router(router)
 
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+    async def ui() -> FileResponse:
+        return FileResponse(STATIC / "index.html")
+
     @app.get("/health", include_in_schema=False)
     async def health() -> dict[str, str]:
         return {"status": "ok"}
@@ -193,6 +201,13 @@ def create_app(
         start = time.perf_counter()
         response = await call_next(request)
         response.headers["x-correlation-id"] = cid
+        response.headers["x-content-type-options"] = "nosniff"
+        if request.url.path == "/":
+            response.headers["content-security-policy"] = (
+                "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+                "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+            )
+            response.headers["referrer-policy"] = "no-referrer"
         if request.url.path not in ("/health", "/ready"):
             log.info(
                 "request",

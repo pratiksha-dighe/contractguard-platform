@@ -251,3 +251,13 @@ async def test_health_ready_and_correlation_id(ctx: dict[str, Any]) -> None:
     assert (await client.get("/health")).json() == {"status": "ok"}
     r = await client.get("/ready", headers={"X-Correlation-Id": "abc-123"})
     assert r.json() == {"status": "ready"} and r.headers["x-correlation-id"] == "abc-123"
+
+
+async def test_ui_is_served_with_security_headers(ctx: dict[str, Any]) -> None:
+    client = ctx["client"]
+    r = await client.get("/")
+    assert r.status_code == 200 and "<title>ContractGuard</title>" in r.text
+    assert "default-src 'self'" in r.headers["content-security-policy"]
+    js = await client.get("/static/app.js")
+    assert js.status_code == 200 and "innerHTML" not in js.text.split("\n", 3)[-1]
+    assert (await client.get("/static/app.css")).status_code == 200

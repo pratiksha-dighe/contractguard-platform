@@ -21,6 +21,21 @@ Works with [shipment-service](https://github.com/pratiksha-dighe/shipment-servic
  engineer     ── POST /ask ───────────────▶ hybrid search (vector + full text, RRF) ──▶ Claude answers with citations
 ```
 
+## Web UI
+
+Open `/` in a browser. It is served by the same FastAPI app (plain HTML/JS in [`app/static`](app/static), no
+build step), so the UI and API share one URL and one deploy.
+
+| Page | What you can do |
+|---|---|
+| **Services** | Every registered service: owner, latest version, declared consumers |
+| **Service detail** | Version history with breaking/warning counts; change history filtered by severity, with affected consumers |
+| **Diff** | Paste a new spec and compare it with a service's registered contract, or compare two specs |
+| **Ask** | Ask a question; see Claude's answer, the quoted citations and the retrieved sources |
+
+The UI asks once for `PLATFORM_API_TOKEN` and keeps it in that browser tab's session storage only. All data
+is rendered as text (never as HTML), and the page is served with a strict Content-Security-Policy.
+
 ## Endpoints
 
 | Endpoint | What it does |
@@ -88,6 +103,20 @@ Migrations run at startup. With Neon, set `DATABASE_URL` to the pooled URL and `
 to the direct one (used for migrations); `sslmode=verify-full` is supported.
 
 Claude credentials for `/ask`: run `ant auth login` locally, or set `ANTHROPIC_API_KEY`.
+
+## Deploy on Render (free)
+
+[`render.yaml`](render.yaml) is a Render Blueprint for the Docker image:
+
+1. Render dashboard → **New → Blueprint** → pick this repository.
+2. Fill in the secrets it asks for: `DATABASE_URL` (Neon pooled), `DATABASE_URL_UNPOOLED` (Neon direct),
+   optionally `ANTHROPIC_API_KEY` and the `SMTP_*` settings. `PLATFORM_API_TOKEN` is generated for you;
+   copy it from the service's Environment tab to sign in to the UI and to use from CI.
+3. Deploy. Migrations run at startup; open the service URL for the UI.
+
+The free plan sleeps when idle (the first request after that takes up to a minute) and has 512 MB of memory,
+which fits: the container uses about 240 MB with the embedding model loaded. The image honours `PORT`, so it also runs on
+Cloud Run, Koyeb or Hugging Face Spaces.
 
 ## Use it from a service's CI
 
